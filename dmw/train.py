@@ -235,6 +235,9 @@ def push(model_dir, repo_id: str, card: str, private: bool = True, token: str | 
     if not token:
         raise RuntimeError("Set HF_TOKEN (a write token) in .env or Colab secrets.")
     api = HfApi(token=token)
+    namespace, _, name = repo_id.rpartition("/")
+    if namespace in ("", "None"):  # HF_USERNAME not set: use the token owner's account
+        repo_id = f"{api.whoami()['name']}/{name}"
     api.create_repo(repo_id, private=private, exist_ok=True)
     Path(model_dir, "README.md").write_text(card, encoding="utf-8")
     api.upload_folder(folder_path=str(model_dir), repo_id=repo_id, commit_message="Upload decision model from the workshop")

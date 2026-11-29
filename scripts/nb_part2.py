@@ -157,7 +157,7 @@ EX3_SETUP = [
     py("""
     # What the model actually sees for one case
     c = cases[0]
-    print(S.render_prompt(tok, build_messages(c["context"], list(c["choices"]), None, c["question"], c["choices"]))[-900:])
+    print(S.render_prompt(tok, build_messages(c["context"], list(c["choices"]), None, c["question"], c["choices"])))
     """),
 ]
 EX3_SAVE = [
@@ -169,40 +169,61 @@ EX3_SAVE = [
               open(config.OUTPUTS / "baseline_base_model.json", "w"), indent=1)
     print("letter mass (share of probability on the option letters):",
           round(sum(r["letter_mass"] for r in rows) / len(rows), 3))
-    metrics.summary_table(summary)
+
+    # Per-group view of steps 1-3: given order, reversed order, flip rate and averaged scoring
+    import pandas as pd
+    def order_stats(idx):
+        g = [gold[i] for i in idx]
+        return {"n": len(idx),
+                "given_acc": metrics.accuracy(g, [given_pred[i] for i in idx]),
+                "reversed_acc": metrics.accuracy(g, [reversed_pred[i] for i in idx]),
+                "flip_rate": sum(given_pred[i] != reversed_pred[i] for i in idx) / len(idx),
+                "averaged_acc": metrics.accuracy(g, [averaged_pred[i] for i in idx])}
+    groups = {}
+    for i, c in enumerate(cases):
+        groups.setdefault(c.get("group") or "all", []).append(i)
+    groups["overall"] = list(range(len(cases)))
+    pd.DataFrame({g: order_stats(idx) for g, idx in groups.items()}).T.round(3).astype({"n": int})
     """),
 ]
 write("06_exercise_position_bias.ipynb", [
     EX3_INTRO, *EX3_SETUP,
     md("## 1 · Score one order at a time"),
     py("""
-    def winner(case, order):
-        \"\"\"Return the label the model picks when the options are shown in `order`.\"\"\"
-        # TODO: call sc.score(...) with orders=[order]; pass question and descriptions from the case
+    def score_one_order(case, order):
+        \"\"\"Score `case` with the options shown in `order`.
+        Return 2 values: (winning label, probability of the option shown first, i.e. at letter A).\"\"\"
+        # TODO: call sc.score(...) with orders=[order]; pass question and descriptions from the case.
+        #       The result has .choice, and .per_order[0]["probabilities"] maps each label to its probability.
         raise NotImplementedError
 
-    given_pred, reversed_pred = [], []
+    given_pred, reversed_pred, p_first = [], [], []
     for c in cases:
         order = list(c["choices"])
-        given_pred.append(winner(c, order))
-        reversed_pred.append(winner(c, order[::-1]))
+        # TODO: score each ticket in the given order and in reversed order (order[::-1]);
+        #       append the winners to given_pred / reversed_pred and both P(first letter) values to p_first
     """),
     md("## 2 · Flip rate and accuracy per order"),
     py("""
     gold = [c["expected"] for c in cases]
+    # TODO: compute how often the winner changes and the average P(first letter)
     flip_rate = None          # TODO: share of cases where the two orders pick different labels
-    given_acc = None          # TODO
+    mean_p_first = None       # TODO: mean of p_first (an unbiased model gives about 1/number of options)
+    given_acc = None          # TODO: metrics.accuracy(gold, ...)
     reversed_acc = None       # TODO
-    print(flip_rate, given_acc, reversed_acc)
+    print(flip_rate, mean_p_first, given_acc, reversed_acc)
     """),
     md("## 3 · Averaged scoring"),
     py("""
     def averaged(case):
         \"\"\"Average the option probabilities over the given and reversed orders; return the winning label.\"\"\"
-        # TODO: one call to sc.score with both orders, or combine two single-order calls yourself
+        # TODO: implement averaged scoring over both orders
+        #       (one call to sc.score with orders=[order, order[::-1]], or combine two single-order calls yourself)
         raise NotImplementedError
 
+    averaged_pred = []        # TODO: averaged(c) for every case
     averaged_acc = None       # TODO
+    print(averaged_acc)
     """),
     py("""
     reference = checks.position_bias_reference(sc, cases)
@@ -216,25 +237,31 @@ write("solutions/06_exercise_position_bias_solution.ipynb", [
     EX3_INTRO, *EX3_SETUP,
     md("## 1 · Score one order at a time"),
     py("""
-    def winner(case, order):
-        return sc.score(case["context"], list(case["choices"]), question=case["question"],
-                        descriptions=case["choices"], orders=[order]).choice
+    def score_one_order(case, order):
+        \"\"\"Score `case` with the options shown in `order`.
+        Return 2 values: (winning label, probability of the option shown first, i.e. at letter A).\"\"\"
+        d = sc.score(case["context"], list(case["choices"]), question=case["question"],
+                     descriptions=case["choices"], orders=[order])
+        return d.choice, d.per_order[0]["probabilities"][order[0]]
 
     given_pred, reversed_pred, p_first = [], [], []
     for c in cases:
         order = list(c["choices"])
-        d = sc.score(c["context"], order, question=c["question"], descriptions=c["choices"], orders=[order])
-        given_pred.append(d.choice); p_first.append(d.per_order[0]["probabilities"][order[0]])
-        reversed_pred.append(winner(c, order[::-1]))
+        g, p_g = score_one_order(c, order)
+        r, p_r = score_one_order(c, order[::-1])
+        given_pred.append(g); reversed_pred.append(r)
+        p_first += [p_g, p_r]
     """),
     md("## 2 · Flip rate and accuracy per order"),
     py("""
     gold = [c["expected"] for c in cases]
     flip_rate = sum(a != b for a, b in zip(given_pred, reversed_pred)) / len(cases)
+    mean_p_first = sum(p_first) / len(p_first)
     given_acc = metrics.accuracy(gold, given_pred)
     reversed_acc = metrics.accuracy(gold, reversed_pred)
+    unbiased = sum(1 / len(c["choices"]) for c in cases) / len(cases)
     print(f"flip rate {flip_rate:.2%} | given {given_acc:.2%} | reversed {reversed_acc:.2%} | "
-          f"mean P(first option) {sum(p_first)/len(p_first):.2f} (unbiased ≈ 1/n)")
+          f"mean P(first letter) {mean_p_first:.2f} (a model with no position preference ≈ {unbiased:.2f})")
     """),
     md("## 3 · Averaged scoring"),
     py("""
@@ -243,7 +270,8 @@ write("solutions/06_exercise_position_bias_solution.ipynb", [
         return sc.score(case["context"], order, question=case["question"], descriptions=case["choices"],
                         orders=[order, order[::-1]]).choice
 
-    averaged_acc = metrics.accuracy(gold, [averaged(c) for c in cases])
+    averaged_pred = [averaged(c) for c in cases]
+    averaged_acc = metrics.accuracy(gold, averaged_pred)
     print(f"averaged {averaged_acc:.2%}")
     """),
     py("""
