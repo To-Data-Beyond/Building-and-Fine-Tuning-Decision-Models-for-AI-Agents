@@ -208,37 +208,52 @@ write("01_demo_jev_anatomy.ipynb", [
     print("Noul P(yes):", n["noul"], "| P(no):", round(1 - n["noul"], 3))
     """),
     md("""
-    ## 5 · A vague message gives a flat distribution
+    ## 5 · A vague message lands on the fallback
 
-    “It does not work. Please help.” has no evidence for any team. A label is still returned,
-    so the distribution and confidence are what tell code to ask a follow-up question.
+    “Hi, I have a question about my account.” names no failure and no charge, so there is no evidence
+    for either team. Jev puts the probability on `other`, and code can send `other` to a follow-up
+    question ("What is the question about?") instead of guessing a team.
     """),
     py("""
-    vague = "It does not work. Please help."
+    vague = "Hi, I have a question about my account."
+
+    # Live answers recorded for this message on 29 Nov 2026 (replay mode shows these)
+    RECORDED = {
+        "with_other":    {"type": "choice", "value": "other",
+                          "probabilities": {"engineering": 0.0, "billing": 0.0, "other": 1.0}, "confidence": 1.0},
+        "without_other": {"type": "choice", "value": "billing",
+                          "probabilities": {"engineering": 0.48, "billing": 0.52}, "confidence": 0.04},
+    }
+
     if MODE == "live":
         a = jev.ask({"message": vague}, {"team": QUESTIONS["team"]})["answers"]["team"]
-        print(a)
     else:
-        saved = jev.replay_answer("labeling", "t11")["answers"]["label"]   # same text in the bulk-labeling run
-        print("Saved bulk-labeling answer for:", repr(vague)); show(saved)
-        print("recomputed confidence:", round(jev.choice_confidence(saved["probabilities"]), 3))
+        a = RECORDED["with_other"]
+        print("Replay: recorded live answer")
+    show(a)
     """),
     md("""
-    ## 6 · Change one criterion, watch the probabilities move (live only)
+    ## 6 · Remove the fallback, watch the distribution go flat
 
-    Remove the `other` option. With no fallback, the model must spread probability over two teams that
-    do not fit. This is why every Choice needs a fallback option.
+    Remove the `other` option. Now the model must spread probability over two teams that do not fit:
+    roughly 50/50, confidence near 0. A label (`billing`) is still returned, so code that reads only
+    the label would route a coin flip. This is why every Choice needs a fallback option, and why code
+    must check the confidence.
     """),
     py("""
+    no_fallback = {"team": jev.question("choice", "Which team handles `message`?", {
+        "engineering": "Broken product behavior, failures or errors",
+        "billing": "Invoice amounts, charges or refunds",
+    })}
+
     if MODE == "live":
-        no_fallback = {"team": jev.question("choice", "Which team handles `message`?", {
-            "engineering": "Broken product behavior, failures or errors",
-            "billing": "Invoice amounts, charges or refunds",
-        })}
-        print("With other:   ", jev.ask({"message": vague}, {"team": QUESTIONS["team"]})["answers"]["team"]["probabilities"])
-        print("Without other:", jev.ask({"message": vague}, no_fallback)["answers"]["team"]["probabilities"])
+        with_other = jev.ask({"message": vague}, {"team": QUESTIONS["team"]})["answers"]["team"]
+        without_other = jev.ask({"message": vague}, no_fallback)["answers"]["team"]
     else:
-        print("Live only. In replay mode, read the saved answer above: other won because it was available.")
+        with_other, without_other = RECORDED["with_other"], RECORDED["without_other"]
+
+    for name, ans in [("With other:   ", with_other), ("Without other:", without_other)]:
+        print(name, ans["value"], ans["probabilities"], "| confidence", ans["confidence"])
     """),
     md("""
     ## 7 · Confidence gating: the threshold lives in code
