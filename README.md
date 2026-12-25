@@ -6,6 +6,8 @@ Notebooks for the four-hour live workshop: Jev as a decision layer, nine use cas
 models (Kev-4B, Laya), fine-tuning Qwen3 into your own decision model, publishing it on Hugging Face,
 and evaluating it against the base model and Jev.
 
+> **More at [To Data & Beyond](https://todatabeyond.com)**: [articles](https://todatabeyond.com/blog), [books](https://todatabeyond.com/books) and [courses](https://todatabeyond.com/courses) on AI, LLMs and data science from the author of this repository. The video course of this workshop is there: [Building and Fine-Tuning Decision Models for AI Agents](https://todatabeyond.com/courses/building-and-fine-tuning-decision-models).
+
 ## The notebooks
 
 | # | Notebook | Type | Workshop block | Needs |
